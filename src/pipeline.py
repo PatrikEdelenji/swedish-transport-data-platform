@@ -11,6 +11,8 @@ from delay_validation import validate_delays
 from parquet_writer import write_observed_events
 from enrich_silver import enrich_silver
 
+from route_filter import load_allowed_trip_ids
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -30,7 +32,12 @@ def run_stage(name, function, *args):
     return result
 
 
-def run_pipeline(processing_date, limit=10):
+def run_pipeline(
+    processing_date,
+    limit=None,
+    source="full",
+    route_type=None,
+    ):
     pipeline_start = perf_counter()
 
     service_date = processing_date.strftime("%Y%m%d")
@@ -41,17 +48,33 @@ def run_pipeline(processing_date, limit=10):
         / f"{date_string}.zip"
     )
 
-    snapshot_dir = (
-        DATA_DIR / "temp" / "sample" / "sl" / "TripUpdates"
-        / processing_date.strftime("%Y")
-        / processing_date.strftime("%m")
-        / processing_date.strftime("%d")
+    if source == "sample":
+        snapshot_dir = (
+            DATA_DIR / "temp" / "sample" / "sl" / "TripUpdates"
+            / processing_date.strftime("%Y")
+            / processing_date.strftime("%m")
+            / processing_date.strftime("%d")
+        )
+    else:
+        snapshot_dir = (
+            DATA_DIR / "temp" / "full" / date_string
+        )
+
+    run_scope = (
+        "all_snapshots"
+        if limit is None
+        else f"limit_{limit}"
     )
 
     output_dir = (
         DATA_DIR / "silver" / "sl"
-        / "pipeline_sample" / date_string
+        / f"pipeline_{source}"
+        / date_string
+        / run_scope
     )
+
+    if route_type is not None:
+        output_dir = output_dir / f"route_type_{route_type}"
 
     silver_path = output_dir / "observed_stop_events.parquet"
     enriched_path = output_dir / "enriched_stop_events.parquet"
@@ -61,22 +84,41 @@ def run_pipeline(processing_date, limit=10):
 
     files = sorted(snapshot_dir.rglob("*.pb"))
 
-    if len(files) < limit:
-        raise RuntimeError(
-            f"Requested {limit} snapshots, "
-            f"but only {len(files)} are available"
+    if not files:
+        raise FileNotFoundError(
+            f"No protobuf files found in {snapshot_dir}"
         )
 
-    files = files[:limit]
+    if limit is not None:
+        if len(files) < limit:
+            raise RuntimeError(
+                f"Requested {limit} snapshots, "
+                f"but only {len(files)} are available"
+            )
+
+        files = files[:limit]
 
     print("Starting SL Silver pipeline")
     print("Service date:", date_string)
     print("Snapshots selected:", len(files))
 
+    allowed_trip_ids = None
+
+    if route_type is not None:
+        allowed_trip_ids = run_stage(
+            "Load transport mode filter",
+            load_allowed_trip_ids,
+            archive_path,
+            route_type,
+        )
+
+    print("Selected route type:", route_type)
+    print("Allowed trip IDs:", len(allowed_trip_ids))
+
     records, dedup_stats = run_stage(
         "Normalize and deduplicate",
         deduplicate_observed_events,
-        read_event_records(files),
+        read_event_records(files, allowed_trip_ids),
     )
 
     print("Deduplication statistics:", dedup_stats)
@@ -157,16 +199,35 @@ def main():
     parser.add_argument(
         "--limit",
         type=int,
-        default=10,
-        help="Number of sample snapshots to process",
+        default=None,
+        help="Maximum number of snapshots to process",
+    )
+
+    parser.add_argument(
+        "--source",
+        choices=["sample", "full"],
+        default="full",
+        help="Snapshot source directory",
+    )
+
+    parser.add_argument(
+        "--route-type",
+        type=int,
+        default=None,
+        help="Filter trips by GTFS route type",
     )
 
     args = parser.parse_args()
 
-    if args.limit <= 0:
+    if args.limit is not None and args.limit <= 0:
         parser.error("--limit must be greater than zero")
 
-    run_pipeline(args.date, args.limit)
+    run_pipeline(
+    args.date,
+    args.limit,
+    args.source,
+    args.route_type,
+    )
 
 
 if __name__ == "__main__":
