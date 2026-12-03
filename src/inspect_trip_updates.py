@@ -52,3 +52,15 @@ if update.HasField("timestamp"):
     print("TripUpdate timestamp:", to_utc(update.timestamp))
 else:
     print("TripUpdate timestamp: missing")
+
+
+from normalize_trip_updates import normalize_trip_update
+
+records = normalize_trip_update(
+    update,
+    feed.header.timestamp,
+)
+
+print("\nNumber of event records:", len(records))
+print("\nFirst record:")
+print(records[0])
