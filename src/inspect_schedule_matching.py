@@ -1,4 +1,4 @@
-from collections import Counter
+from delay_validation import validate_delays
 
 from pathlib import Path
 
@@ -7,9 +7,6 @@ from schedule_matching import match_observed_events
 from snapshot_reader import read_event_records
 from deduplicate_events import deduplicate_observed_events
 from service_calendar import load_active_service_ids
-
-from datetime import datetime, timezone
-from gtfs_time import parse_gtfs_datetime
 
 from parquet_writer import write_observed_events
 
@@ -64,56 +61,19 @@ if matched_records:
     print(matched_records[0])
 
 
-
-delay_stats = Counter()
-delay_differences = Counter()
-mismatched_records = []
-
-for record in matched_records:
-
-    scheduled = parse_gtfs_datetime(
-        record["service_date"],
-        record["scheduled_time"],
-    ).astimezone(timezone.utc)
-
-    observed = datetime.fromtimestamp(
-        record["event_time"],
-        tz=timezone.utc,
-    )
-
-    calculated_delay = int(
-        (observed - scheduled).total_seconds()
-    )
-
-    reported_delay = record["delay_seconds"]
-
-    record["scheduled_timestamp"] = int(scheduled.timestamp())
-    record["calculated_delay_seconds"] = calculated_delay
-
-    if reported_delay is None:
-        delay_stats["missing_reported_delay"] += 1
-        record["delay_difference_seconds"] = None
-        continue
-
-    difference = calculated_delay - reported_delay
-
-    record["delay_difference_seconds"] = difference
-
-    delay_differences[difference] += 1
-
-    if difference == 0:
-        delay_stats["matching_delays"] += 1
-    else:
-        delay_stats["mismatching_delays"] += 1
-        mismatched_records.append(record)
-
+delay_stats, delay_differences, mismatched_records = (
+    validate_delays(matched_records)
+)
 
 print("\nDelay validation results:")
 
 print("Total events:", len(matched_records))
 print("Matching delays:", delay_stats["matching_delays"])
 print("Mismatching delays:", delay_stats["mismatching_delays"])
-print("Missing reported delays:", delay_stats["missing_reported_delay"])
+print(
+    "Missing reported delays:",
+    delay_stats["missing_reported_delay"],
+)
 
 print("\nMost common delay differences:")
 

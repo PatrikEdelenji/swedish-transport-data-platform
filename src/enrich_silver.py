@@ -44,18 +44,14 @@ def load_metadata(archive, filename, columns):
     return pa.Table.from_pylist(records, schema=schema)
 
 
-def main():
-    archive_path = Path(
-        "data/bronze/sl/gtfs_static/2026-08-26.zip"
-    )
+def enrich_silver(archive_path, silver_path, destination):
+    """
+    Enrich observed stop events with route and stop metadata.
+    """
 
-    silver_path = Path(
-        "data/silver/sl/observed_stop_events_sample/2026-08-26.parquet"
-    )
-
-    destination = Path(
-        "data/silver/sl/enriched_stop_events_sample/2026-08-26.parquet"
-    )
+    archive_path = Path(archive_path)
+    silver_path = Path(silver_path)
+    destination = Path(destination)
 
     with ZipFile(archive_path) as archive:
         routes = load_metadata(
@@ -77,9 +73,6 @@ def main():
                 "stop_name",
             ],
         )
-
-    print("Routes loaded:", routes.num_rows)
-    print("Stops loaded:", stops.num_rows)
 
     with duckdb.connect(":memory:") as connection:
 
@@ -124,34 +117,52 @@ def main():
         compression="zstd",
     )
 
-    print("\nEnrichment results:")
-    print("Original records:", original_count)
-    print("Enriched records:", enriched.num_rows)
+    stats = {
+        "routes_loaded": routes.num_rows,
+        "stops_loaded": stops.num_rows,
+        "original_records": original_count,
+        "enriched_records": enriched.num_rows,
+        "missing_route_metadata": (
+            enriched["route_metadata_found"]
+            .to_pylist().count(False)
+        ),
+        "missing_stop_metadata": (
+            enriched["stop_metadata_found"]
+            .to_pylist().count(False)
+        ),
+        "file_size_bytes": destination.stat().st_size,
+    }
 
-    print(
-        "Missing route metadata:",
-        enriched["route_metadata_found"].to_pylist().count(False),
+    return stats
+
+
+def main():
+    archive_path = Path(
+        "data/bronze/sl/gtfs_static/2026-08-26.zip"
     )
 
-    print(
-        "Missing stop metadata:",
-        enriched["stop_metadata_found"].to_pylist().count(False),
+    silver_path = Path(
+        "data/silver/sl/observed_stop_events_sample/2026-08-26.parquet"
     )
 
-    print("\nSample enriched records:")
+    destination = Path(
+        "data/silver/sl/enriched_stop_events_sample/2026-08-26.parquet"
+    )
 
-    for record in enriched.select([
-        "route_short_name",
-        "route_type",
-        "stop_name",
-        "event_type",
-        "calculated_delay_seconds",
-    ]).slice(0, 5).to_pylist():
-        print(record)
+    stats = enrich_silver(
+        archive_path,
+        silver_path,
+        destination,
+    )
+
+    print("Enrichment results:")
+
+    for name, value in stats.items():
+        print(f"{name}: {value}")
 
     print("\nDataset saved:", destination)
-    print("File size (bytes):", destination.stat().st_size)
 
 
 if __name__ == "__main__":
     main()
+
