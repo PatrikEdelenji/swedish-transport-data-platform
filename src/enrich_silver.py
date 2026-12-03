@@ -90,7 +90,7 @@ def main():
             "events"
         )
 
-        enriched = connection.execute("""
+        enriched = connection.sql("""
             SELECT
                 e.*,
                 r.route_short_name,
@@ -107,9 +107,8 @@ def main():
 
             LEFT JOIN stops AS s
                 ON e.stop_id = s.stop_id
-        """).fetch_arrow_table()
+        """).to_arrow_table()
 
-    # Verify that enrichment preserved the row count
     original_count = pq.ParquetFile(
         silver_path
     ).metadata.num_rows

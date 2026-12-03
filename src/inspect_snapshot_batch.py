@@ -1,4 +1,3 @@
-
 from collections import Counter
 from pathlib import Path
 
@@ -8,13 +7,11 @@ from normalize_trip_updates import normalize_trip_update
 
 sample_dir = Path("data/temp/sample")
 
-# Find available protobuf files
 files = sorted(sample_dir.rglob("*.pb"))
 
 if not files:
     raise FileNotFoundError("No protobuf files found in data/temp/sample")
 
-# Process at most 10 snapshots
 selected_files = files[:10]
 
 event_counts = Counter()
@@ -40,7 +37,6 @@ for file_path in selected_files:
         )
 
         for record in records:
-            # Provisional identity of a scheduled stop event
             event_key = (
                 record["trip_id"],
                 record["service_date"],

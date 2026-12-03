@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from collections import Counter
 
@@ -11,7 +10,6 @@ file_path = Path(
     "sl-tripupdates-2026-08-26T23-58-42Z.pb"
 )
 
-# Read and parse the protobuf snapshot
 feed = gtfs_realtime_pb2.FeedMessage()
 feed.ParseFromString(file_path.read_bytes())
 
@@ -21,7 +19,6 @@ feed_timestamp = (
     else None
 )
 
-# Normalize every TripUpdate
 records = []
 trip_update_count = 0
 
@@ -38,7 +35,6 @@ for entity in feed.entity:
         )
     )
 
-# Calculate basic statistics
 event_types = Counter(
     record["event_type"] for record in records
 )
@@ -59,7 +55,6 @@ missing_time = sum(
     record["event_time"] is None for record in records
 )
 
-# Display results
 print("TripUpdates:", trip_update_count)
 print("Total event records:", len(records))
 print("Event types:", dict(event_types))
